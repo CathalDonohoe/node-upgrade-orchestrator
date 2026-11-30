@@ -1,0 +1,29 @@
+server:
+  port: 8081  # Camunda's own web apps use 8080
+
+spring:
+  application:
+    name: node-upgrade-orchestrator
+
+camunda:
+  client:
+    mode: self-managed
+    rest-address: http://localhost:8080
+    grpc-address: http://localhost:26500
+    # The lightweight Docker Compose setup leaves the API unprotected.
+    # If you get 401 errors, switch to basic auth with the demo user:
+    # auth:
+    #   method: basic
+    #   username: demo
+    #   password: demo
+
+orchestrator:
+  simulation:
+    upgrade-failure-rate: 0.2   # 20% of upgrades fail and are rolled back
+    verify-failure-rate: 0.1    # 10% of upgraded nodes fail verification
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:zeebe="http://camunda.org/schema/zeebe/1.0"
+                  xmlns:modeler="http://camunda.org/schema/modeler/1.0"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  id="Definitions_NodeUpgrade"
+                  targetNamespace="http://bpmn.io/schema/bpmn"
+                  modeler:executionPlatform="Camunda Cloud"
+                  modeler:executionPlatformVersion="8.10.0">
+
+  <bpmn:process id="node-upgrade" name="Node software upgrade" isExecutable="true">
+
+    <bpmn:startEvent id="Start_UpgradeRequested" name="Upgrade requested">
+      <bpmn:outgoing>Flow_ToPrecheck</bpmn:outgoing>
+    </bpmn:startEvent>
+
+    <bpmn:serviceTask id="Task_Precheck" name="Run pre-checks">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="node-precheck" retries="3" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToPrecheck</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToPrecheckGateway</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:exclusiveGateway id="Gateway_PrecheckPassed" name="Pre-checks passed?" default="Flow_PrecheckFailed">
+      <bpmn:incoming>Flow_ToPrecheckGateway</bpmn:incoming>
+      <bpmn:outgoing>Flow_PrecheckOk</bpmn:outgoing>
+      <bpmn:outgoing>Flow_PrecheckFailed</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:endEvent id="End_Rejected" name="Upgrade rejected">
+      <bpmn:incoming>Flow_PrecheckFailed</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:serviceTask id="Task_Backup" name="Back up node configuration">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="node-backup" retries="3" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_PrecheckOk</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToUpgrade</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:serviceTask id="Task_Upgrade" name="Upgrade software">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="node-upgrade" retries="1" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_ToUpgrade</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToUpgradeGateway</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:exclusiveGateway id="Gateway_UpgradeSucceeded" name="Upgrade succeeded?" default="Flow_UpgradeFailed">
+      <bpmn:incoming>Flow_ToUpgradeGateway</bpmn:incoming>
+      <bpmn:outgoing>Flow_UpgradeOk</bpmn:outgoing>
+      <bpmn:outgoing>Flow_UpgradeFailed</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:serviceTask id="Task_Verify" name="Verify node health">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="node-verify" retries="3" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_UpgradeOk</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToVerifyGateway</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:exclusiveGateway id="Gateway_Verified" name="Node healthy?" default="Flow_VerifyFailed">
+      <bpmn:incoming>Flow_ToVerifyGateway</bpmn:incoming>
+      <bpmn:outgoing>Flow_VerifyOk</bpmn:outgoing>
+      <bpmn:outgoing>Flow_VerifyFailed</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:endEvent id="End_Upgraded" name="Node upgraded">
+      <bpmn:incoming>Flow_VerifyOk</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:serviceTask id="Task_Rollback" name="Roll back to previous version">
+      <bpmn:extensionElements>
+        <zeebe:taskDefinition type="node-rollback" retries="5" />
+      </bpmn:extensionElements>
+      <bpmn:incoming>Flow_UpgradeFailed</bpmn:incoming>
+      <bpmn:incoming>Flow_VerifyFailed</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToRolledBack</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:endEvent id="End_RolledBack" name="Node rolled back">
+      <bpmn:incoming>Flow_ToRolledBack</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:sequenceFlow id="Flow_ToPrecheck" sourceRef="Start_UpgradeRequested" targetRef="Task_Precheck" />
+    <bpmn:sequenceFlow id="Flow_ToPrecheckGateway" sourceRef="Task_Precheck" targetRef="Gateway_PrecheckPassed" />
+    <bpmn:sequenceFlow id="Flow_PrecheckOk" name="yes" sourceRef="Gateway_PrecheckPassed" targetRef="Task_Backup">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=precheckPassed = true</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_PrecheckFailed" name="no" sourceRef="Gateway_PrecheckPassed" targetRef="End_Rejected" />
+    <bpmn:sequenceFlow id="Flow_ToUpgrade" sourceRef="Task_Backup" targetRef="Task_Upgrade" />
+    <bpmn:sequenceFlow id="Flow_ToUpgradeGateway" sourceRef="Task_Upgrade" targetRef="Gateway_UpgradeSucceeded" />
+    <bpmn:sequenceFlow id="Flow_UpgradeOk" name="yes" sourceRef="Gateway_UpgradeSucceeded" targetRef="Task_Verify">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=upgradeSucceeded = true</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_UpgradeFailed" name="no" sourceRef="Gateway_UpgradeSucceeded" targetRef="Task_Rollback" />
+    <bpmn:sequenceFlow id="Flow_ToVerifyGateway" sourceRef="Task_Verify" targetRef="Gateway_Verified" />
+    <bpmn:sequenceFlow id="Flow_VerifyOk" name="yes" sourceRef="Gateway_Verified" targetRef="End_Upgraded">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">=verified = true</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_VerifyFailed" name="no" sourceRef="Gateway_Verified" targetRef="Task_Rollback" />
+    <bpmn:sequenceFlow id="Flow_ToRolledBack" sourceRef="Task_Rollback" targetRef="End_RolledBack" />
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="Diagram_NodeUpgrade">
+    <bpmndi:BPMNPlane id="Plane_NodeUpgrade" bpmnElement="node-upgrade">
+      <bpmndi:BPMNShape id="Start_UpgradeRequested_di" bpmnElement="Start_UpgradeRequested">
+        <dc:Bounds x="152" y="82" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="138" y="125" width="65" height="27" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Precheck_di" bpmnElement="Task_Precheck">
+        <dc:Bounds x="240" y="60" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_PrecheckPassed_di" bpmnElement="Gateway_PrecheckPassed" isMarkerVisible="true">
+        <dc:Bounds x="395" y="75" width="50" height="50" />
+        <bpmndi:BPMNLabel><dc:Bounds x="388" y="38" width="64" height="27" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Rejected_di" bpmnElement="End_Rejected">
+        <dc:Bounds x="402" y="222" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="377" y="265" width="86" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Backup_di" bpmnElement="Task_Backup">
+        <dc:Bounds x="500" y="60" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Upgrade_di" bpmnElement="Task_Upgrade">
+        <dc:Bounds x="660" y="60" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_UpgradeSucceeded_di" bpmnElement="Gateway_UpgradeSucceeded" isMarkerVisible="true">
+        <dc:Bounds x="815" y="75" width="50" height="50" />
+        <bpmndi:BPMNLabel><dc:Bounds x="806" y="38" width="68" height="27" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Verify_di" bpmnElement="Task_Verify">
+        <dc:Bounds x="920" y="60" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_Verified_di" bpmnElement="Gateway_Verified" isMarkerVisible="true">
+        <dc:Bounds x="1075" y="75" width="50" height="50" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1065" y="45" width="70" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Upgraded_di" bpmnElement="End_Upgraded">
+        <dc:Bounds x="1182" y="82" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1163" y="125" width="74" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Task_Rollback_di" bpmnElement="Task_Rollback">
+        <dc:Bounds x="790" y="200" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_RolledBack_di" bpmnElement="End_RolledBack">
+        <dc:Bounds x="822" y="342" width="36" height="36" />
+        <bpmndi:BPMNLabel><dc:Bounds x="797" y="385" width="86" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNEdge id="Flow_ToPrecheck_di" bpmnElement="Flow_ToPrecheck">
+        <di:waypoint x="188" y="100" /><di:waypoint x="240" y="100" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToPrecheckGateway_di" bpmnElement="Flow_ToPrecheckGateway">
+        <di:waypoint x="340" y="100" /><di:waypoint x="395" y="100" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_PrecheckOk_di" bpmnElement="Flow_PrecheckOk">
+        <di:waypoint x="445" y="100" /><di:waypoint x="500" y="100" />
+        <bpmndi:BPMNLabel><dc:Bounds x="463" y="82" width="18" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_PrecheckFailed_di" bpmnElement="Flow_PrecheckFailed">
+        <di:waypoint x="420" y="125" /><di:waypoint x="420" y="222" />
+        <bpmndi:BPMNLabel><dc:Bounds x="428" y="163" width="14" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToUpgrade_di" bpmnElement="Flow_ToUpgrade">
+        <di:waypoint x="600" y="100" /><di:waypoint x="660" y="100" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToUpgradeGateway_di" bpmnElement="Flow_ToUpgradeGateway">
+        <di:waypoint x="760" y="100" /><di:waypoint x="815" y="100" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_UpgradeOk_di" bpmnElement="Flow_UpgradeOk">
+        <di:waypoint x="865" y="100" /><di:waypoint x="920" y="100" />
+        <bpmndi:BPMNLabel><dc:Bounds x="883" y="82" width="18" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_UpgradeFailed_di" bpmnElement="Flow_UpgradeFailed">
+        <di:waypoint x="840" y="125" /><di:waypoint x="840" y="200" />
+        <bpmndi:BPMNLabel><dc:Bounds x="848" y="153" width="14" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToVerifyGateway_di" bpmnElement="Flow_ToVerifyGateway">
+        <di:waypoint x="1020" y="100" /><di:waypoint x="1075" y="100" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_VerifyOk_di" bpmnElement="Flow_VerifyOk">
+        <di:waypoint x="1125" y="100" /><di:waypoint x="1182" y="100" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1144" y="82" width="18" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_VerifyFailed_di" bpmnElement="Flow_VerifyFailed">
+        <di:waypoint x="1100" y="125" /><di:waypoint x="1100" y="240" /><di:waypoint x="890" y="240" />
+        <bpmndi:BPMNLabel><dc:Bounds x="1108" y="173" width="14" height="14" /></bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToRolledBack_di" bpmnElement="Flow_ToRolledBack">
+        <di:waypoint x="840" y="280" /><di:waypoint x="840" y="342" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>
