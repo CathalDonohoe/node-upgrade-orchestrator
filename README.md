@@ -15,18 +15,18 @@ The radio nodes are simulated, and failures are injected at configurable rates s
 
 ```mermaid
 flowchart LR
-   A([Upgrade requested]) --> B[Run pre-checks]
-   B --> C{Pre-checks<br/>passed?}
-   C -- no --> R([Upgrade rejected])
-   C -- yes --> D[Back up node<br/>configuration]
-   D --> E[Upgrade software]
-   E --> F{Upgrade<br/>succeeded?}
-   F -- yes --> G[Verify node health]
-   G --> H{Node<br/>healthy?}
-   H -- yes --> I([Node upgraded])
-   F -- no --> J[Roll back to<br/>previous version]
-   H -- no --> J
-   J --> K([Node rolled back])
+    A([Upgrade requested]) --> B[Run pre-checks]
+    B --> C{Pre-checks<br/>passed?}
+    C -- no --> R([Upgrade rejected])
+    C -- yes --> D[Back up node<br/>configuration]
+    D --> E[Upgrade software]
+    E --> F{Upgrade<br/>succeeded?}
+    F -- yes --> G[Verify node health]
+    G --> H{Node<br/>healthy?}
+    H -- yes --> I([Node upgraded])
+    F -- no --> J[Roll back to<br/>previous version]
+    H -- no --> J
+    J --> K([Node rolled back])
 ```
 
 The executable model lives in [`src/main/resources/bpmn/node-upgrade.bpmn`](src/main/resources/bpmn/node-upgrade.bpmn). Open it in [Camunda Desktop Modeler](https://camunda.com/download/modeler/) to see the diagram.
@@ -35,12 +35,12 @@ The executable model lives in [`src/main/resources/bpmn/node-upgrade.bpmn`](src/
 
 ```mermaid
 flowchart LR
-   client[REST client] -->|POST /api/upgrades| api[UpgradeController]
-   api -->|start process instance| camunda[(Camunda 8<br/>Orchestration Cluster)]
-   camunda -->|activate jobs| workers[Job workers]
-   workers --> ops[NodeOperations<br/>simulator]
-   ops --> inv[(Node inventory)]
-   workers -->|complete job + variables| camunda
+    client[REST client] -->|POST /api/upgrades| api[UpgradeController]
+    api -->|start process instance| camunda[(Camunda 8<br/>Orchestration Cluster)]
+    camunda -->|activate jobs| workers[Job workers]
+    workers --> ops[NodeOperations<br/>simulator]
+    ops --> inv[(Node inventory)]
+    workers -->|complete job + variables| camunda
 ```
 
 | Component | Responsibility |
@@ -55,7 +55,7 @@ flowchart LR
 
 **Prerequisites:** Java 21, Docker Desktop.
 
-1. **Start Camunda 8** using the official lightweight Docker Compose setup. Download `docker-compose-8.10.zip` from the [Camunda distributions releases](https://github.com/camunda/camunda-distributions/releases), extract it and run:
+1. **Start Camunda 8** using the official lightweight Docker Compose setup. Download `../../../Users/cdono/Downloads/docker-compose-8.10.zip` from the [Camunda distributions releases](https://github.com/camunda/camunda-distributions/releases), extract it and run:
    ```bash
    docker compose up -d
    ```
@@ -107,8 +107,19 @@ flowchart LR
 ./mvnw verify
 ```
 
-- Unit tests cover the simulator and every worker, including the failure paths.
-- `BpmnJobTypesTest` parses the BPMN model and fails the build if a service task has no worker, or a worker is not used by the model.
+Docker must be running, because the process tests start a Camunda engine in a container.
+
+- **Process tests** (`NodeUpgradeProcessTest`) use [Camunda Process Test](https://docs.camunda.io/docs/apis-tools/testing/getting-started/) to run the real BPMN model and real job workers on a Camunda engine. Node operations are mocked, so each test forces one path and asserts the exact route taken:
+
+  | Scenario | Expected route |
+  |---|---|
+  | Healthy node | pre-check → backup → upgrade → verify → **Node upgraded** |
+  | Pre-check fails | pre-check → **Upgrade rejected**, node never touched |
+  | Upgrade fails | upgrade → rollback → **Node rolled back** |
+  | Verification fails | verify → rollback → **Node rolled back** |
+
+- **Unit tests** cover the simulator and every worker, including the failure paths.
+- **`BpmnJobTypesTest`** parses the BPMN model and fails the build if a service task has no worker, or a worker is not used by the model.
 
 ## Design decisions
 
@@ -119,7 +130,7 @@ flowchart LR
 
 ## Roadmap
 
-- [ ] Process tests with Camunda Process Test (happy path, both rollback paths, rejection)
+- [x] Process tests with Camunda Process Test (happy path, both rollback paths, rejection)
 - [ ] Dockerfile and Helm chart, deployed to a local kind cluster alongside Camunda
 - [ ] Jenkins pipeline (Groovy `Jenkinsfile`): build, test, SonarQube, image push, Helm deploy
 - [ ] Batch upgrades: a parent process that upgrades a whole site with a multi-instance subprocess and a failure threshold
