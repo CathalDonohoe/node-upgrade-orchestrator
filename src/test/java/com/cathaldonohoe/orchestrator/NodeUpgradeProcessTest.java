@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -26,7 +27,11 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
  * Camunda engine started by Camunda Process Test (Testcontainers, so Docker
  * must be running). NodeOperations is mocked so each test can force the
  * workflow down a specific path.
+ *
+ * Tagged "process" so environments without direct container networking can
+ * exclude them with -DexcludedGroups=process. GitHub Actions always runs them.
  */
+@Tag("process")
 @SpringBootTest
 @CamundaSpringProcessTest
 class NodeUpgradeProcessTest {

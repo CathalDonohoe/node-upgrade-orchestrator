@@ -123,7 +123,7 @@ The [`Jenkinsfile`](Jenkinsfile) is a few lines long, because the pipeline itsel
 
 ```mermaid
 flowchart LR
-    A[Build & test<br/><i>unit + process tests</i>] --> B[Build image<br/><i>tagged with commit</i>]
+    A[Build & test<br/><i>unit tests</i>] --> B[Build image<br/><i>tagged with commit</i>]
     B --> C[Load into kind]
     C --> D[Helm deploy<br/><i>waits for rollout</i>]
     D --> E[Smoke test<br/><i>readiness endpoint</i>]
@@ -131,7 +131,10 @@ flowchart LR
 
 Each build's image is tagged with the version and commit (for example `0.1.0-3f9c2ab`), so you can trace exactly which commit is running in the cluster. The library repo includes a local Jenkins that is configured entirely as code, with this job already set up.
 
-GitHub Actions (build, test, image build, Helm lint) runs on every push. Jenkins takes care of deploying to the cluster.
+The two pipelines split the work:
+
+- **GitHub Actions** runs on every push: the full test suite (including the process tests on a real Camunda engine), the image build and the Helm lint.
+- **Jenkins** handles delivery: unit tests, then build, deploy and smoke-test the result in the cluster. It skips the process tests (`-DexcludedGroups=process`), because Testcontainers can't reach the containers it starts from inside the Jenkins container. Those tests are tagged `@Tag("process")` so they can be excluded by name.
 
 ## Configuration
 
