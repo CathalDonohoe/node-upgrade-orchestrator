@@ -19,3 +19,11 @@ jobs:
 
       - name: Build and test
         run: mvn -B verify
+
+      - name: Build Docker image
+        run: docker build -t node-upgrade-orchestrator:ci .
+
+      - name: Lint and render Helm chart
+        run: |
+          helm lint helm/node-upgrade-orchestrator
+          helm template ci helm/node-upgrade-orchestrator > /dev/null

@@ -1,0 +1,10 @@
+Node upgrade orchestrator is deploying.
+
+Wait for the pod to be ready:
+  kubectl rollout status deployment/{{ include "orchestrator.fullname" . }} -n {{ .Release.Namespace }}
+
+Then reach the API from your machine:
+  kubectl port-forward svc/{{ include "orchestrator.fullname" . }} {{ .Values.service.port }}:{{ .Values.service.port }} -n {{ .Release.Namespace }}
+  curl http://localhost:{{ .Values.service.port }}/api/nodes
+
+Camunda is expected at {{ .Values.camunda.grpcAddress }} (gRPC) and {{ .Values.camunda.restAddress }} (REST).

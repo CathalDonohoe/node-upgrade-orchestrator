@@ -55,7 +55,7 @@ flowchart LR
 
 **Prerequisites:** Java 21, Docker Desktop.
 
-1. **Start Camunda 8** using the official lightweight Docker Compose setup. Download `../../../Users/cdono/Downloads/docker-compose-8.10.zip` from the [Camunda distributions releases](https://github.com/camunda/camunda-distributions/releases), extract it and run:
+1. **Start Camunda 8** using the official lightweight Docker Compose setup. Download `docker-compose-8.10.zip` from the [Camunda distributions releases](https://github.com/camunda/camunda-distributions/releases), extract it and run:
    ```bash
    docker compose up -d
    ```
@@ -92,6 +92,31 @@ flowchart LR
 
 4. **Watch it run** in Operate. Request a few upgrades and you will see some take the rollback path. `RBS-GWY-001` starts out `DEGRADED`, so its pre-checks fail and the upgrade is rejected. Requesting a version a node already runs is rejected the same way.
 
+## Running on Kubernetes
+
+The repo includes a multi-stage `Dockerfile` and a Helm chart in [`helm/node-upgrade-orchestrator`](helm/node-upgrade-orchestrator). These steps deploy to a local [kind](https://kind.sigs.k8s.io/) cluster on Docker Desktop, with Camunda still running in Docker Compose on the host.
+
+```bash
+# 1. Build the image and load it into the kind cluster
+docker build -t node-upgrade-orchestrator:0.1.0 .
+kind load docker-image node-upgrade-orchestrator:0.1.0 --name dev
+
+# 2. Install the chart
+helm install orchestrator ./helm/node-upgrade-orchestrator
+kubectl rollout status deployment/orchestrator-node-upgrade-orchestrator
+
+# 3. Reach the API
+kubectl port-forward svc/orchestrator-node-upgrade-orchestrator 8081:8081
+```
+
+Then use the same API calls as above. Pods reach Camunda on the host through `host.docker.internal`. To use a Camunda instance inside the cluster instead, override `camunda.restAddress` and `camunda.grpcAddress`.
+
+What the chart sets up:
+- **Health probes** on Spring Boot's liveness and readiness endpoints, plus a startup probe so slow JVM starts aren't killed
+- **A locked-down container:** runs as a non-root user, read-only root filesystem, all Linux capabilities dropped, default seccomp profile
+- **Memory-aware JVM:** the heap is sized from the container's memory limit (`MaxRAMPercentage`)
+- **Graceful shutdown**, so in-flight requests finish before a pod stops
+
 ## Configuration
 
 | Property | Default | Description |
@@ -126,12 +151,14 @@ Docker must be running, because the process tests start a Camunda engine in a co
 - **Outcomes as variables, not exceptions.** A failed upgrade is an expected business outcome, so workers return `upgradeSucceeded=false` and an exclusive gateway routes to rollback. Exceptions are reserved for technical failures, which Camunda retries and then raises as incidents.
 - **Retries per task.** Pre-check, backup and verify are safe to retry (3 attempts). The upgrade itself gets a single attempt, because blindly re-running a software activation is dangerous. Rollback gets 5, because leaving a node half-upgraded is the worst outcome.
 - **One place for job types.** `JobTypes` holds every job type constant, and a test checks it against the BPMN, so the model and code can't drift apart.
+- **One replica, on purpose.** The node inventory lives in memory, so two replicas would each hold their own copy, and Camunda would hand jobs for the same node to either one. The chart pins `replicaCount: 1` until the inventory moves to a shared database, which is the step that makes horizontal scaling safe.
 - **Simulation behind a service.** `NodeOperations` is the only class that touches nodes, so swapping the simulator for a real southbound adapter (NETCONF, a vendor REST API) wouldn't touch the workflow or the workers.
 
 ## Roadmap
 
 - [x] Process tests with Camunda Process Test (happy path, both rollback paths, rejection)
-- [ ] Dockerfile and Helm chart, deployed to a local kind cluster alongside Camunda
+- [x] Dockerfile and Helm chart, deployed to a local kind cluster
+- [ ] Move the node inventory to PostgreSQL so the service can scale beyond one replica
 - [ ] Jenkins pipeline (Groovy `Jenkinsfile`): build, test, SonarQube, image push, Helm deploy
 - [ ] Batch upgrades: a parent process that upgrades a whole site with a multi-instance subprocess and a failure threshold
 - [ ] Maintenance-window timer: hold upgrades until the node's window opens

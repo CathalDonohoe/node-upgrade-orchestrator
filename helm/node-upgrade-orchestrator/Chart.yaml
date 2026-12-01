@@ -1,0 +1,9 @@
+apiVersion: v2
+name: node-upgrade-orchestrator
+description: Camunda 8 orchestrated software upgrades for a fleet of simulated radio nodes
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/CathalDonohoe/node-upgrade-orchestrator
+maintainers:
+  - name: Cathal Donohoe
