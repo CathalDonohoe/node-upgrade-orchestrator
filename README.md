@@ -117,6 +117,22 @@ What the chart sets up:
 - **Memory-aware JVM:** the heap is sized from the container's memory limit (`MaxRAMPercentage`)
 - **Graceful shutdown**, so in-flight requests finish before a pod stops
 
+## Continuous delivery with Jenkins
+
+The [`Jenkinsfile`](Jenkinsfile) is a few lines long, because the pipeline itself lives in a shared library: [jenkins-pipeline-library](https://github.com/CathalDonohoe/jenkins-pipeline-library).
+
+```mermaid
+flowchart LR
+    A[Build & test<br/><i>unit + process tests</i>] --> B[Build image<br/><i>tagged with commit</i>]
+    B --> C[Load into kind]
+    C --> D[Helm deploy<br/><i>waits for rollout</i>]
+    D --> E[Smoke test<br/><i>readiness endpoint</i>]
+```
+
+Each build's image is tagged with the version and commit (for example `0.1.0-3f9c2ab`), so you can trace exactly which commit is running in the cluster. The library repo includes a local Jenkins that is configured entirely as code, with this job already set up.
+
+GitHub Actions (build, test, image build, Helm lint) runs on every push. Jenkins takes care of deploying to the cluster.
+
 ## Configuration
 
 | Property | Default | Description |
@@ -159,7 +175,8 @@ Docker must be running, because the process tests start a Camunda engine in a co
 - [x] Process tests with Camunda Process Test (happy path, both rollback paths, rejection)
 - [x] Dockerfile and Helm chart, deployed to a local kind cluster
 - [ ] Move the node inventory to PostgreSQL so the service can scale beyond one replica
-- [ ] Jenkins pipeline (Groovy `Jenkinsfile`): build, test, SonarQube, image push, Helm deploy
+- [x] Jenkins pipeline via a shared Groovy library: build, test, image, Helm deploy, smoke test
+- [ ] SonarQube quality gate in the pipeline
 - [ ] Batch upgrades: a parent process that upgrades a whole site with a multi-instance subprocess and a failure threshold
 - [ ] Maintenance-window timer: hold upgrades until the node's window opens
 - [ ] Micrometer metrics for upgrade success rate and duration
